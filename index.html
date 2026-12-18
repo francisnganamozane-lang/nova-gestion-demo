@@ -123,7 +123,7 @@ function reserveExpenseNumbers(){db.expenseSequences||={};db.expenses.forEach(x=
 function nextExpenseNumber(date){db.expenseSequences||={};db.expenses.forEach(x=>{const m=/^DEP-(\d{4})-(\d+)$/.exec(x.id||'');if(m)db.expenseSequences[m[1]]=Math.max(db.expenseSequences[m[1]]||0,Number(m[2]))});const year=(date||new Date().toISOString()).slice(0,4);let n=db.expenseSequences[year]||0,id;do{id='DEP-'+year+'-'+String(++n).padStart(3,'0')}while(db.expenses.some(x=>x.id===id));db.expenseSequences[year]=n;return id}
 function correctionPanel(){return '<section class="panel"><h2>Corrections du journal</h2><p class="sub">Une contrepassation crée une écriture inverse. Vérifie ensuite la nouvelle écriture avec ton comptable.</p>'+((db.journal||[]).map((e,i)=>e.reversalOf!=null||e.reversedBy!=null?'':'<div class="activityrow"><div class="activitytext"><strong>'+safe(e.ref)+'</strong><small>'+safe(e.label)+' · '+safe(e.date)+'</small></div><button class="btn" onclick="reverseJournal('+i+')">Contrepasser</button></div>').join('')||'<p>Aucune écriture à contrepasser.</p>')+'<button class="btn" onclick="exportJournal()">Exporter le journal CSV</button></section>'}
 function reverseJournal(i){const original=db.journal[i];if(!original||original.reversedBy!=null||original.reversalOf!=null)return;const reason=prompt('Motif de la contrepassation');if(!reason||!reason.trim())return;const date=prompt('Date de contrepassation (AAAA-MM-JJ)',new Date().toISOString().slice(0,10));if(!date||!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date))){toast('Date invalide.');return}const entry={date,ref:'CP-'+original.ref,label:'Contrepassation · '+reason.trim(),reversalOf:i,lines:original.lines.map(l=>({account:l.account,debit:l.credit,credit:l.debit}))};original.reversedBy=db.journal.length;db.journal.push(entry);render();toast('Contrepassation enregistrée.')}
-function exportJournal(){const quote=v=>'"'+String(v??'').replaceAll('"','""')+'"';const rows=[['Date','Pièce','Libellé','Compte','Débit','Crédit'],...(db.journal||[]).flatMap(e=>e.lines.map(l=>[e.date,e.ref,e.label,l.account,l.debit,l.credit]))];download('journal-comptable.csv','\ufeff'+rows.map(r=>r.map(quote).join(';')).join('\r\n'),'text/csv;charset=utf-8')}
+function oldExportJournal(){const quote=v=>'"'+String(v??'').replaceAll('"','""')+'"';const rows=[['Date','Pièce','Libellé','Compte','Débit','Crédit'],...(db.journal||[]).flatMap(e=>e.lines.map(l=>[e.date,e.ref,e.label,l.account,l.debit,l.credit]))];download('journal-comptable.csv','\ufeff'+rows.map(r=>r.map(quote).join(';')).join('\r\n'),'text/csv;charset=utf-8')}
 
 
 
@@ -539,6 +539,30 @@ function openOutstandingInvoices(){
     '<div class="modalfoot"><button class="btn" onclick="closeModal()">Fermer</button><button class="btn primary" onclick="closeModal();go(\'invoices\')">Voir toutes les factures</button></div></section></div>';
   const first=document.querySelector('#modalRoot button');if(first)first.focus();
 }
+
+
+var journalExportUrl=null;
+function journalCsv(){
+  const quote=function(v){return '"'+String(v??'').replaceAll('"','""')+'"'};
+  const rows=[['Date','Pièce','Libellé','Compte','Débit','Crédit'],...(db.journal||[]).flatMap(function(e){return (e.lines||[]).map(function(l){return [e.date,e.ref,e.label,l.account,l.debit,l.credit]})})];
+  return '\ufeff'+rows.map(function(r){return r.map(quote).join(';')}).join('\r\n');
+}
+function exportJournal(){
+  const csv=journalCsv();
+  if(journalExportUrl){URL.revokeObjectURL(journalExportUrl);journalExportUrl=null}
+  try{journalExportUrl=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}))}catch(e){}
+  document.getElementById('modalRoot').innerHTML='<div class="modalback" onclick="if(event.target===this)closeJournalExport()"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="journalExportTitle">'+
+    '<h2 id="journalExportTitle">Exporter le journal CSV</h2><p class="sub">Le fichier contient les lignes du journal comptable.</p>'+
+    '<div class="modalfoot" style="justify-content:flex-start">'+(journalExportUrl?'<a class="btn primary" id="journalDownload" download="journal-comptable.csv">Télécharger le CSV</a>':'')+
+    '<button class="btn" onclick="selectJournalCsv()">Sélectionner le texte</button></div>'+
+    '<p class="hint">Si le téléchargement ne démarre pas, sélectionnez le texte puis copiez-le dans un fichier CSV.</p>'+
+    '<textarea id="journalCsvText" readonly rows="7" style="width:100%;font:13px monospace" aria-label="Contenu CSV"></textarea>'+
+    '<div class="modalfoot"><button class="btn" onclick="closeJournalExport()">Fermer</button></div></section></div>';
+  document.getElementById('journalCsvText').value=csv;
+  if(journalExportUrl)document.getElementById('journalDownload').href=journalExportUrl;
+}
+function selectJournalCsv(){const text=document.getElementById('journalCsvText');if(text){text.focus();text.select()}}
+function closeJournalExport(){if(journalExportUrl){URL.revokeObjectURL(journalExportUrl);journalExportUrl=null}closeModal()}
 
 </script></body></html>
 
