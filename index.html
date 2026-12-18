@@ -122,7 +122,7 @@ function pendingPostingPayments(){const rows=(db.payments||[]).map((p,i)=>({p,i}
 function reserveExpenseNumbers(){db.expenseSequences||={};db.expenses.forEach(x=>{const m=/^DEP-(\d{4})-(\d+)$/.exec(x.id||'');if(m)db.expenseSequences[m[1]]=Math.max(db.expenseSequences[m[1]]||0,Number(m[2]))})}
 function nextExpenseNumber(date){db.expenseSequences||={};db.expenses.forEach(x=>{const m=/^DEP-(\d{4})-(\d+)$/.exec(x.id||'');if(m)db.expenseSequences[m[1]]=Math.max(db.expenseSequences[m[1]]||0,Number(m[2]))});const year=(date||new Date().toISOString()).slice(0,4);let n=db.expenseSequences[year]||0,id;do{id='DEP-'+year+'-'+String(++n).padStart(3,'0')}while(db.expenses.some(x=>x.id===id));db.expenseSequences[year]=n;return id}
 function correctionPanel(){return '<section class="panel"><h2>Corrections du journal</h2><p class="sub">Une contrepassation crée une écriture inverse. Vérifie ensuite la nouvelle écriture avec ton comptable.</p>'+((db.journal||[]).map((e,i)=>e.reversalOf!=null||e.reversedBy!=null?'':'<div class="activityrow"><div class="activitytext"><strong>'+safe(e.ref)+'</strong><small>'+safe(e.label)+' · '+safe(e.date)+'</small></div><button class="btn" onclick="reverseJournal('+i+')">Contrepasser</button></div>').join('')||'<p>Aucune écriture à contrepasser.</p>')+'<button class="btn" onclick="exportJournal()">Exporter le journal CSV</button></section>'}
-function reverseJournal(i){const original=db.journal[i];if(!original||original.reversedBy!=null||original.reversalOf!=null)return;const reason=prompt('Motif de la contrepassation');if(!reason||!reason.trim())return;const date=prompt('Date de contrepassation (AAAA-MM-JJ)',new Date().toISOString().slice(0,10));if(!date||!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date))){toast('Date invalide.');return}const entry={date,ref:'CP-'+original.ref,label:'Contrepassation · '+reason.trim(),reversalOf:i,lines:original.lines.map(l=>({account:l.account,debit:l.credit,credit:l.debit}))};original.reversedBy=db.journal.length;db.journal.push(entry);render();toast('Contrepassation enregistrée.')}
+function oldReverseJournal(i){const original=db.journal[i];if(!original||original.reversedBy!=null||original.reversalOf!=null)return;const reason=prompt('Motif de la contrepassation');if(!reason||!reason.trim())return;const date=prompt('Date de contrepassation (AAAA-MM-JJ)',new Date().toISOString().slice(0,10));if(!date||!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date))){toast('Date invalide.');return}const entry={date,ref:'CP-'+original.ref,label:'Contrepassation · '+reason.trim(),reversalOf:i,lines:original.lines.map(l=>({account:l.account,debit:l.credit,credit:l.debit}))};original.reversedBy=db.journal.length;db.journal.push(entry);render();toast('Contrepassation enregistrée.')}
 function oldExportJournal(){const quote=v=>'"'+String(v??'').replaceAll('"','""')+'"';const rows=[['Date','Pièce','Libellé','Compte','Débit','Crédit'],...(db.journal||[]).flatMap(e=>e.lines.map(l=>[e.date,e.ref,e.label,l.account,l.debit,l.credit]))];download('journal-comptable.csv','\ufeff'+rows.map(r=>r.map(quote).join(';')).join('\r\n'),'text/csv;charset=utf-8')}
 
 
@@ -563,6 +563,30 @@ function exportJournal(){
 }
 function selectJournalCsv(){const text=document.getElementById('journalCsvText');if(text){text.focus();text.select()}}
 function closeJournalExport(){if(journalExportUrl){URL.revokeObjectURL(journalExportUrl);journalExportUrl=null}closeModal()}
+
+
+function openReversal(i){
+  const original=(db.journal||[])[i];if(!original||original.reversedBy!=null||original.reversalOf!=null){toast('Cette écriture ne peut pas être contrepassée.');return}
+  const today=new Date(),date=[today.getFullYear(),String(today.getMonth()+1).padStart(2,'0'),String(today.getDate()).padStart(2,'0')].join('-');
+  const rows=(original.lines||[]).map(function(l){return '<tr><td>'+safe(l.account)+'</td><td>'+fmt(l.credit||0)+'</td><td>'+fmt(l.debit||0)+'</td></tr>'}).join('');
+  document.getElementById('modalRoot').innerHTML='<div class="modalback" onclick="if(event.target===this)closeModal()"><form class="modal" role="dialog" aria-modal="true" aria-labelledby="reversalTitle" onsubmit="saveReversal(event)">'+
+    '<h2 id="reversalTitle">Contrepasser une écriture</h2><p class="sub">'+safe(original.ref)+' · '+safe(original.label)+'</p>'+
+    '<p>Une nouvelle écriture inverse les débits et crédits. L’écriture d’origine reste dans le journal.</p>'+
+    '<div class="tablewrap"><table class="table"><thead><tr><th>Compte</th><th>Nouveau débit</th><th>Nouveau crédit</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+    '<input type="hidden" name="index" value="'+i+'"><div class="formgrid" style="margin-top:14px"><div class="field"><label>Motif</label><input name="reason" required placeholder="Ex. Montant à corriger"></div>'+
+    '<div class="field"><label>Date de contrepassation</label><input type="date" name="date" required value="'+date+'"></div></div>'+
+    '<div class="modalfoot"><button type="button" class="btn" onclick="closeModal()">Annuler</button><button type="submit" class="btn primary">Valider la contrepassation</button></div></form></div>';
+  document.querySelector('#modalRoot [name="reason"]').focus();
+}
+function reverseJournal(i){openReversal(i)}
+function saveReversal(e){
+  e.preventDefault();const d=Object.fromEntries(new FormData(e.target).entries()),i=Number(d.index),original=(db.journal||[])[i];
+  if(!original||original.reversedBy!=null||original.reversalOf!=null){toast('Cette écriture a déjà été contrepassée ou ne peut pas l’être.');return}
+  const date=String(d.date||''),reason=String(d.reason||'').trim(),parsed=new Date(date+'T00:00:00Z');
+  if(!reason||!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(parsed.getTime())||parsed.toISOString().slice(0,10)!==date){toast('Renseignez un motif et une date valide.');return}
+  const entry={date:date,ref:'CP-'+original.ref,label:'Contrepassation · '+reason,reversalOf:i,lines:(original.lines||[]).map(function(l){return {account:l.account,debit:Number(l.credit||0),credit:Number(l.debit||0)}})};
+  original.reversedBy=db.journal.length;db.journal.push(entry);closeModal();render();toast('Contrepassation enregistrée.');
+}
 
 </script></body></html>
 
