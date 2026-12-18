@@ -57,9 +57,9 @@ async function logoutOnline(){try{await fetch('/api/logout',{method:'POST',heade
 async function createUserOnline(e){e.preventDefault();const d=Object.fromEntries(new FormData(e.target).entries());try{const r=await fetch('/api/users',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrfToken},body:JSON.stringify(d)}),x=await r.json();if(!r.ok)throw Error(x.error);e.target.reset();await loadUsers();toast('Compte utilisateur créé.')}catch(err){toast(err.message)}}
 async function toggleUser(id,active){try{const r=await fetch('/api/users/'+id,{method:'PATCH',headers:{'Content-Type':'application/json','X-CSRF-Token':csrfToken},body:JSON.stringify({active})});const x=await r.json();if(!r.ok)throw Error(x.error);loadUsers()}catch(e){toast(e.message)}}if(page==='settings'&&onlineMode&&currentUser?.role==='admin'&&!document.getElementById('usersList')){c.insertAdjacentHTML('beforeend',`<section class="panel settings"><div class="panelhead"><h2>Utilisateurs de l’entreprise</h2></div><form onsubmit="createUserOnline(event)"><div class="formgrid"><div class="field"><label>E-mail du nouvel utilisateur</label><input name="email" type="email" required></div><div class="field"><label>Rôle</label><select name="role"><option value="comptable">Comptable</option><option value="employe">Employé (lecture seule)</option></select></div><div class="field"><label>Mot de passe temporaire (14 caractères minimum)</label><input name="password" type="password" minlength="14" autocomplete="new-password" required></div></div><button class="btn primary" type="submit">Créer le compte</button></form><div id="usersList" class="activity" style="margin-top:18px">Chargement…</div></section>`);loadUsers()}document.querySelectorAll('.nav button').forEach(b=>b.addEventListener('click',()=>go(b.dataset.page)));document.getElementById('menu').onclick=()=>{if(window.innerWidth>900)document.querySelector('.shell').classList.toggle('nav-collapsed');else document.getElementById('sidebar').classList.toggle('open')};render();
 
-function journalPage(){const entries=db.journal||[];return head('Journal comptable','Écritures manuelles en partie double.',`<button class="btn primary" onclick="openJournalEntry()">＋ Nouvelle écriture</button>`)+`<section class="panel"><div class="tablewrap"><table class="table"><thead><tr><th>Date</th><th>Pièce</th><th>Compte</th><th>Libellé</th><th>Débit</th><th>Crédit</th></tr></thead><tbody>${entries.flatMap(e=>e.lines.map(l=>`<tr><td>${safe(e.date)}</td><td>${safe(e.ref)}</td><td>${safe(l.account)}</td><td>${safe(e.label)}</td><td>${l.debit?fmt(l.debit):'—'}</td><td>${l.credit?fmt(l.credit):'—'}</td></tr>`)).join('')}</tbody></table></div>${entries.length?'':'<p class="empty">Aucune écriture enregistrée.</p>'}</section><section class="panel"><h2>Balance des comptes</h2>${journalBalance(entries)}</section>`}
+function journalPage(){const entries=db.journal||[];return head('Journal comptable','Écritures automatiques et saisie guidée en partie double.',`<button class="btn primary" onclick="openJournalEntry()">＋ Nouvelle écriture</button>`)+`<section class="panel"><div class="tablewrap"><table class="table"><thead><tr><th>Date</th><th>Pièce</th><th>Compte</th><th>Libellé</th><th>Débit</th><th>Crédit</th></tr></thead><tbody>${entries.flatMap(e=>e.lines.map(l=>`<tr><td>${safe(e.date)}</td><td>${safe(e.ref)}</td><td>${safe(l.account)}</td><td>${safe(e.label)}</td><td>${l.debit?fmt(l.debit):'—'}</td><td>${l.credit?fmt(l.credit):'—'}</td></tr>`)).join('')}</tbody></table></div>${entries.length?'':'<p class="empty">Aucune écriture enregistrée.</p>'}</section><section class="panel"><h2>Balance des comptes</h2>${journalBalance(entries)}</section>`}
 function journalBalance(entries){const accounts={};entries.forEach(e=>e.lines.forEach(l=>{const a=accounts[l.account]||={debit:0,credit:0};a.debit+=l.debit;a.credit+=l.credit}));return `<div class="tablewrap"><table class="table"><thead><tr><th>Compte</th><th>Débit</th><th>Crédit</th><th>Solde</th></tr></thead><tbody>${Object.entries(accounts).sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>`<tr><td>${safe(k)}</td><td>${fmt(v.debit)}</td><td>${fmt(v.credit)}</td><td>${fmt(v.debit-v.credit)}</td></tr>`).join('')}</tbody></table></div>`}
-function openJournalEntry(){document.getElementById('modalRoot').innerHTML=`<div class="modalback"><form class="modal" onsubmit="saveJournalEntry(event)"><h2>Nouvelle écriture</h2><div class="formgrid"><div class="field"><label>Date</label><input name="date" type="date" required value="${new Date().toISOString().slice(0,10)}"></div><div class="field"><label>Référence de pièce</label><input name="ref" required></div><div class="field"><label>Libellé</label><input name="label" required></div></div><div id="journalLines"></div><button type="button" class="btn" onclick="addJournalLine()">＋ Ligne</button><div class="modalfoot"><button class="btn" type="button" onclick="closeModal()">Annuler</button><button class="btn primary">Enregistrer</button></div></form></div>`;addJournalLine();addJournalLine()}
+function baseOpenJournalEntry(){document.getElementById('modalRoot').innerHTML=`<div class="modalback"><form class="modal" onsubmit="saveJournalEntry(event)"><h2>Nouvelle écriture</h2><div class="formgrid"><div class="field"><label>Date</label><input name="date" type="date" required value="${new Date().toISOString().slice(0,10)}"></div><div class="field"><label>Référence de pièce</label><input name="ref" required></div><div class="field"><label>Libellé</label><input name="label" required></div></div><div id="journalLines"></div><button type="button" class="btn" onclick="addJournalLine()">＋ Ligne</button><div class="modalfoot"><button class="btn" type="button" onclick="closeModal()">Annuler</button><button class="btn primary">Enregistrer</button></div></form></div>`;addJournalLine();addJournalLine()}
 function addJournalLine(){const el=document.createElement('div');el.className='formgrid journal-line';el.innerHTML='<div class="field"><label>Compte</label><input class="j-account" required placeholder="Ex. 521"></div><div class="field"><label>Débit</label><input class="j-debit" type="number" min="0" step="0.01" value="0"></div><div class="field"><label>Crédit</label><input class="j-credit" type="number" min="0" step="0.01" value="0"></div>';document.getElementById('journalLines').appendChild(el)}
 function saveJournalEntry(e){e.preventDefault();const d=Object.fromEntries(new FormData(e.target));const lines=[...e.target.querySelectorAll('.journal-line')].map(r=>({account:r.querySelector('.j-account').value.trim(),debit:Number(r.querySelector('.j-debit').value)||0,credit:Number(r.querySelector('.j-credit').value)||0}));const debit=lines.reduce((a,l)=>a+l.debit,0),credit=lines.reduce((a,l)=>a+l.credit,0);if(lines.some(l=>!l.account||l.debit<0||l.credit<0||(l.debit>0)===(l.credit>0))||debit<=0||Math.round(debit*100)!==Math.round(credit*100)){toast('Chaque ligne doit avoir un débit ou un crédit. Les totaux doivent être égaux.');return}db.journal.push({...d,lines});closeModal();go('journal');toast('Écriture enregistrée.')}
 
@@ -238,6 +238,65 @@ function balancePage(){
   return head('Bilan provisoire','Situation des comptes à la fin de l’exercice sélectionné.')+financeYearPicker(year,'balance')+
     '<div class="cards">'+card('Soldes débiteurs',fmt(assets),'↗','Comptes 1 à 5')+card('Soldes créditeurs',fmt(liabilities),'↙','Comptes 1 à 5')+card('Résultat cumulé',fmt(result),'◈','Comptes 6 à 8 non clôturés')+'</div>'+
     '<section class="panel"><h2>Situation des comptes</h2><div class="tablewrap"><table class="table"><thead><tr><th>Compte</th><th>Débiteur</th><th>Créditeur</th></tr></thead><tbody>'+(rows.join('')||'<tr><td colspan="3">Aucun solde.</td></tr>')+'</tbody></table></div><p>Écart après résultat <b>'+fmt(diff)+'</b></p><p class="hint">Bilan de gestion provisoire par sens des soldes. Les écritures de clôture, reclassements et états réglementaires doivent être vérifiés par un comptable.'+(other?' Des comptes hors classes 1 à 8 sont présents.':'')+'</p></section>';
+}
+
+
+function openJournalEntry(){
+  const types=[['sale','Vente au comptant'],['expense','Dépense payée'],['receipt','Paiement reçu d’un client'],['supplier','Paiement à un fournisseur'],['capital','Apport en capital'],['deposit','Dépôt de caisse en banque'],['withdraw','Retrait de banque vers la caisse']];
+  document.getElementById('modalRoot').innerHTML='<div class="modalback"><form class="modal" onsubmit="saveGuidedJournal(event)"><h2>Nouvelle écriture guidée</h2><p class="sub">Choisis une opération. Les comptes sont proposés automatiquement.</p><div class="formgrid">'+
+  financialField('operation','Type d’opération',types,'sale')+
+  '<div class="field"><label>Date</label><input name="date" type="date" required value="'+new Date().toISOString().slice(0,10)+'"></div>'+
+  '<div class="field"><label>Libellé ou nom</label><input name="label" required placeholder="Ex. Vente à Atelier Kora"></div>'+
+  '<div class="field"><label>Référence de pièce (facultatif)</label><input name="ref" placeholder="Créée automatiquement si vide"></div>'+
+  '<div class="field"><label>Montant total FCFA</label><input name="amount" type="number" min="0.01" step="0.01" required oninput="previewGuidedJournal(this.form)"></div>'+
+  '<div class="field" id="guidedMode">'+financialField('mode','Moyen de paiement',[['571','Caisse'],['521','Banque']],'571')+'</div>'+
+  '<div id="guidedCategory"></div><div class="field" id="guidedTax"><label>TVA comprise dans le total, si applicable</label><input name="tax" type="number" min="0" step="0.01" value="0" required oninput="previewGuidedJournal(this.form)"></div>'+
+  '</div><div id="guidedPreview" class="panel" style="margin-top:14px"></div><p class="hint">Pour une facture ou un paiement déjà enregistré, utilise sa fiche pour éviter un doublon. Vérifie la proposition avant d’enregistrer.</p>'+
+  '<div class="modalfoot"><button class="btn" type="button" onclick="openAdvancedJournal()">Saisie manuelle</button><button class="btn" type="button" onclick="closeModal()">Annuler</button><button class="btn primary">Enregistrer</button></div></form></div>';
+  const form=document.querySelector('#modalRoot form');
+  form.elements.operation.addEventListener('change',function(){updateGuidedFields(form)});
+  form.elements.mode.addEventListener('change',function(){previewGuidedJournal(form)});
+  updateGuidedFields(form);
+}
+function openAdvancedJournal(){baseOpenJournalEntry()}
+function updateGuidedFields(form){
+  const type=form.elements.operation.value,category=document.getElementById('guidedCategory');
+  const sale=type==='sale',expense=type==='expense',transfer=type==='deposit'||type==='withdraw';
+  document.getElementById('guidedMode').style.display=transfer?'none':'';
+  document.getElementById('guidedTax').style.display=sale||expense?'':'none';
+  if(!sale&&!expense)form.elements.tax.value='0';
+  category.innerHTML=sale?financialField('category','Nature de la vente',revenueAccounts,defaultRevenue()):expense?financialField('category','Nature de la dépense',expenseAccounts,'658'):'';
+  const select=category.querySelector('select');if(select)select.addEventListener('change',function(){previewGuidedJournal(form)});
+  previewGuidedJournal(form);
+}
+function guidedLines(d){
+  const total=Number(d.amount),tax=Number(d.tax||0),mode=d.mode==='521'?'521':'571';
+  if(!Number.isFinite(total)||total<=0||!Number.isFinite(tax)||tax<0||tax>=total)return null;
+  const line=financialLine;
+  switch(d.operation){
+    case 'sale':return [line(mode,total,0),line(d.category||defaultRevenue(),0,total-tax),...(tax?[line('443',0,tax)]:[])];
+    case 'expense':return [line(d.category||'658',total-tax,0),...(tax?[line('445',tax,0)]:[]),line(mode,0,total)];
+    case 'receipt':return [line(mode,total,0),line('411',0,total)];
+    case 'supplier':return [line('401',total,0),line(mode,0,total)];
+    case 'capital':return [line(mode,total,0),line('101',0,total)];
+    case 'deposit':return [line('521',total,0),line('571',0,total)];
+    case 'withdraw':return [line('571',total,0),line('521',0,total)];
+    default:return null;
+  }
+}
+function guidedValues(form){return Object.fromEntries(new FormData(form).entries())}
+function previewGuidedJournal(form){
+  const d=guidedValues(form),lines=guidedLines(d),preview=document.getElementById('guidedPreview');if(!preview)return;
+  const names=Object.fromEntries([...revenueAccounts,...expenseAccounts,['571','Caisse'],['521','Banque'],['411','Clients'],['401','Fournisseurs'],['101','Capital'],['443','TVA facturée'],['445','TVA récupérable']]);
+  preview.innerHTML='<h3>Écriture proposée</h3>'+(lines?'<div class="tablewrap"><table class="table"><thead><tr><th>Compte</th><th>Débit</th><th>Crédit</th></tr></thead><tbody>'+lines.map(function(l){return '<tr><td>'+safe(l.account+' · '+(names[l.account]||''))+'</td><td>'+(l.debit?fmt(l.debit):'—')+'</td><td>'+(l.credit?fmt(l.credit):'—')+'</td></tr>'}).join('')+'</tbody></table></div>':'<p class="sub">Saisis un montant valide pour voir les comptes.</p>');
+}
+function saveGuidedJournal(e){
+  e.preventDefault();const d=guidedValues(e.target),lines=guidedLines(d);
+  if(!lines){toast('Vérifie le montant et la TVA.');return}
+  let ref=(d.ref||'').trim();
+  if(!ref){let n=1;const prefix='OD-'+d.date.slice(0,4)+'-';do{ref=prefix+String(n++).padStart(4,'0')}while(db.journal.some(function(j){return j.ref===ref}))}
+  db.journal.push({date:d.date,ref:ref,label:d.label.trim(),lines:lines,guided:true});
+  closeModal();go('journal');toast('Écriture enregistrée.');
 }
 
 </script></body></html>
