@@ -222,7 +222,7 @@ function saveCashOpening(e){
   db.journal.push({date:d.date,ref:'OUV-CAISSE',label:'Solde initial de caisse',cashOpening:true,lines:[financialLine('571',n,0),financialLine(d.counter,0,n)]});
   closeModal();render();toast('Solde initial enregistré.');
 }
-function balancePage(){
+function baseBalancePage(){
   const year=Number(financeYear||new Date().getFullYear()),accounts={};
   (db.journal||[]).filter(function(e){return e.date&&e.date.slice(0,4)<=String(year)}).forEach(function(e){e.lines.forEach(function(l){
     const code=String(l.account).trim();if(!/^\d+/.test(code))return;
@@ -335,6 +335,64 @@ function saveGuidedJournal(e){
   if(!ref){let n=1;const prefix='OD-'+d.date.slice(0,4)+'-';do{ref=prefix+String(n++).padStart(4,'0')}while(db.journal.some(function(j){return j.ref===ref}))}
   db.journal.push({date:d.date,ref:ref,label:d.label.trim(),lines:lines,guided:true});
   closeModal();go('journal');toast('Écriture enregistrée.');
+}
+
+
+const balanceAccountNames={
+  '10':'Capital','11':'Réserves','12':'Report à nouveau','13':'Résultat net','14':'Subventions d’investissement','15':'Provisions réglementées et fonds assimilés','16':'Emprunts et dettes financières','17':'Dettes de location-acquisition','18':'Dettes liées aux participations','19':'Provisions pour risques et charges',
+  '21':'Immobilisations incorporelles','22':'Terrains','23':'Bâtiments et installations','24':'Matériel, mobilier et actifs biologiques','25':'Avances sur immobilisations','26':'Titres de participation','27':'Autres immobilisations financières','28':'Amortissements','29':'Dépréciations des immobilisations',
+  '31':'Marchandises','32':'Matières premières et fournitures liées','33':'Autres approvisionnements','34':'Produits en cours','35':'Services en cours','36':'Produits finis','37':'Produits intermédiaires et résiduels','38':'Stocks en transit ou en dépôt','39':'Dépréciations des stocks',
+  '40':'Fournisseurs','41':'Clients','42':'Personnel','43':'Organismes sociaux','44':'État et collectivités publiques','45':'Organismes internationaux','46':'Associés et groupe','47':'Débiteurs et créditeurs divers','48':'Créances et dettes HAO','49':'Dépréciations et provisions',
+  '50':'Titres de placement','51':'Valeurs à encaisser','52':'Banques','53':'Établissements financiers','54':'Instruments de trésorerie','55':'Monnaie électronique','56':'Crédits de trésorerie et d’escompte','57':'Caisse','58':'Régies et virements internes','59':'Dépréciations et provisions de trésorerie'
+};
+function buildBalanceSheet(year){
+  const balances={};let currentResult=0,priorResult=0,excluded=0;
+  (db.journal||[]).forEach(function(entry){
+    if(!entry.date||entry.date.slice(0,4)>String(year))return;
+    (entry.lines||[]).forEach(function(l){
+      const code=String(l.account||'').trim(),n=Number(l.debit||0)-Number(l.credit||0);
+      if(!Number.isFinite(n))return;
+      if(!/^[1-8][0-9]+$/.test(code)){if(n)excluded++;return}
+      const cls=Number(code[0]);
+      if(cls>=6){if(entry.date.slice(0,4)===String(year))currentResult-=n;else priorResult-=n}
+      else balances[code]=(balances[code]||0)+n;
+    });
+  });
+  const groups={immobilise:[],circulantActif:[],tresorerieActif:[],capitaux:[],dettes:[],circulantPassif:[],tresoreriePassif:[]};
+  Object.entries(balances).sort(function(a,b){return a[0].localeCompare(b[0])}).forEach(function(pair){
+    const code=pair[0],n=Math.round(pair[1]*100)/100;if(!n)return;
+    const cls=Number(code[0]),prefix=code.slice(0,2);
+    let group,value;
+    if(cls===1){group=Number(prefix)<=15?'capitaux':'dettes';value=-n}
+    else if(cls===2){group='immobilise';value=n}
+    else if(cls===3){group='circulantActif';value=n}
+    else if(cls===4){if(code.startsWith('499')){group='circulantPassif';value=-n}else if(prefix==='49'||n>0){group='circulantActif';value=n}else{group='circulantPassif';value=-n}}
+    else if(cls===5){if(code.startsWith('599')){group='tresoreriePassif';value=-n}else if(prefix==='59'||n>0){group='tresorerieActif';value=n}else{group='tresoreriePassif';value=-n}}
+    if(group)groups[group].push({code:code,name:balanceAccountNames[prefix]||'Compte '+code,value:value});
+  });
+  if(priorResult)groups.capitaux.push({code:'',name:'Résultats antérieurs non clôturés',value:priorResult});
+  if(currentResult)groups.capitaux.push({code:'',name:'Résultat de l’exercice',value:currentResult});
+  const total=function(keys){return Math.round(keys.reduce(function(a,k){return a+groups[k].reduce(function(s,r){return s+r.value},0)},0)*100)/100};
+  return {groups:groups,actif:total(['immobilise','circulantActif','tresorerieActif']),passif:total(['capitaux','dettes','circulantPassif','tresoreriePassif']),result:currentResult,excluded:excluded};
+}
+function balancePage(){
+  const year=Number(financeYear||new Date().getFullYear()),sheet=buildBalanceSheet(year);
+  const section=function(title,key){
+    const rows=sheet.groups[key],sum=rows.reduce(function(a,r){return a+r.value},0);
+    return '<tr class="balance-group"><th colspan="2">'+safe(title)+'</th></tr>'+
+      (rows.length?rows.map(function(r){return '<tr><td>'+safe((r.code?r.code+' · ':'')+r.name)+'</td><td class="balance-number">'+fmt(r.value)+'</td></tr>'}).join(''):'<tr><td class="sub">Aucun solde</td><td class="balance-number">'+fmt(0)+'</td></tr>')+
+      '<tr class="balance-subtotal"><td>Sous-total</td><td class="balance-number">'+fmt(sum)+'</td></tr>';
+  };
+  const table=function(title,parts,total){return '<section class="panel balance-sheet"><h2>'+title+'</h2><div class="tablewrap"><table class="table"><thead><tr><th>Poste</th><th class="balance-number">Montant</th></tr></thead><tbody>'+parts.join('')+'</tbody><tfoot><tr><th>Total '+title+'</th><th class="balance-number">'+fmt(total)+'</th></tr></tfoot></table></div></section>'};
+  const difference=Math.round((sheet.actif-sheet.passif)*100)/100;
+  return '<style>.balance-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}.balance-sheet{min-width:0}.balance-sheet h2{margin:0 0 12px}.balance-sheet .balance-number{text-align:right;white-space:nowrap}.balance-group th{background:#e8f1eb;color:#184c39;text-align:left}.balance-subtotal td,.balance-sheet tfoot th{font-weight:700;border-top:1px solid #ccd9cf}.balance-sheet tfoot th{background:#dcebe1}.balance-check{margin:12px 0;font-weight:600}@media(max-width:800px){.balance-grid{grid-template-columns:1fr}}</style>'+
+    head('Bilan actif et passif','Situation provisoire issue du journal à la fin de l’exercice sélectionné.')+
+    financeYearPicker(year,'balance')+
+    '<div class="cards">'+card('Total actif',fmt(sheet.actif),'↗','Biens et créances')+card('Total passif',fmt(sheet.passif),'↙','Financements et dettes')+card('Résultat de l’exercice',fmt(sheet.result),'◈','Produits moins charges')+'</div>'+
+    '<div class="balance-grid">'+
+    table('Actif',[section('Actif immobilisé','immobilise'),section('Actif circulant','circulantActif'),section('Trésorerie-actif','tresorerieActif')],sheet.actif)+
+    table('Passif',[section('Capitaux propres et ressources assimilées','capitaux'),section('Dettes financières et ressources assimilées','dettes'),section('Passif circulant','circulantPassif'),section('Trésorerie-passif','tresoreriePassif')],sheet.passif)+'</div>'+
+    '<section class="panel"><p class="balance-check">'+(difference===0?'Équilibre actif / passif constaté.':'Écart actif / passif · '+fmt(difference))+'</p><p class="hint">Ce bilan de gestion dépend des écritures comptabilisées. Les reclassements et travaux de clôture restent à vérifier avec un comptable.'+(sheet.excluded?' Certaines lignes hors classes 1 à 8 ont été exclues.':'')+'</p></section>';
 }
 
 </script></body></html>
