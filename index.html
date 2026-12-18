@@ -411,7 +411,7 @@ function cashStatement(year){
   return {opening:opening,receipts:receipts,expenses:expenses,closing:opening+receipts-expenses,rows:rows,prior:prior};
 }
 function setCashView(view){cashView=view;go('cash')}
-function cashTile(label,value,icon,hint,view,active){
+function baseCashTile(label,value,icon,hint,view,active){
   return '<button type="button" class="cash-tile '+(active?'cash-selected':'')+'" '+(view==='initial'?'onclick="openCashInitialDetails()"':'onclick="setCashView(\''+view+'\')" aria-pressed="'+(active?'true':'false')+'"')+'><span class="cardtop"><span>'+label+'</span><span class="symbol">'+icon+'</span></span><span class="metric">'+fmt(value)+'</span><span class="hint">'+hint+' · Cliquer</span></button>';
 }
 function cashMovementRows(rows){
@@ -448,6 +448,29 @@ function openCashMovement(direction){
   document.getElementById('guidedMode').style.display='none';
   form.elements.label.placeholder=direction==='in'?'Ex. Paiement reçu du client':'Ex. Loyer payé en caisse';
 }
+
+
+function cashTile(label,value,icon,hint,view,active){
+  const action=view==='initial'?'openCashInitialDetails()':"openCashDetail('"+view+"')";
+  return '<button type="button" class="cash-tile '+(active?'cash-selected':'')+'" aria-haspopup="dialog" onclick="'+action+'">'+
+    '<span class="cardtop"><span>'+label+'</span><span class="symbol">'+icon+'</span></span>'+
+    '<span class="metric">'+fmt(value)+'</span><span class="hint" style="text-decoration:underline">Voir le détail ↗</span></button>';
+}
+function openCashDetail(view){
+  const year=Number(financeYear||new Date().getFullYear()),s=cashStatement(year);
+  const rows=s.rows.filter(function(r){return view==='in'?r.debit>0:view==='out'?r.credit>0:true});
+  const title=view==='in'?'Entrées de caisse':view==='out'?'Sorties de caisse':'Solde final de caisse';
+  const amount=view==='in'?s.receipts:view==='out'?s.expenses:s.closing;
+  const actions=(view==='in'||view==='all'?'<button class="btn primary" onclick="openCashMovement(\'in\')">＋ Nouvelle entrée</button>':'')+
+    (view==='out'||view==='all'?'<button class="btn" onclick="openCashMovement(\'out\')">＋ Nouvelle sortie</button>':'');
+  document.getElementById('modalRoot').innerHTML='<div class="modalback" onclick="if(event.target===this)closeModal()"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="cashDetailTitle">'+
+    '<h2 id="cashDetailTitle">'+title+'</h2><p class="sub">Exercice '+year+' · Total <b>'+fmt(amount)+'</b></p>'+
+    (rows.length?'<div class="tablewrap"><table class="table"><thead><tr><th>Date</th><th>Pièce</th><th>Libellé</th><th>Entrée</th><th>Sortie</th><th>Solde</th></tr></thead><tbody>'+cashMovementRows(rows)+'</tbody></table></div>':'<p class="sub">Aucun mouvement de caisse correspondant pour cet exercice.</p>')+
+    (view==='all'?'<p>Solde initial · <b>'+fmt(s.opening)+'</b></p>':'')+
+    '<div class="modalfoot"><button class="btn" onclick="closeModal()">Fermer</button><button class="btn" onclick="showCashRegister(\''+view+'\')">Afficher dans le registre</button>'+actions+'</div></section></div>';
+  const close=document.querySelector('#modalRoot button');if(close)close.focus();
+}
+function showCashRegister(view){closeModal();setCashView(view)}
 
 </script></body></html>
 
