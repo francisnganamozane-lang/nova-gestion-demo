@@ -192,7 +192,7 @@ function saveReceipt(e){
   closeModal();render();toast('Encaissement comptabilisé.');
 }
 
-function cashPage(){
+function baseCashPage(){
   const year=Number(financeYear||new Date().getFullYear()),entries=(db.journal||[]).filter(function(e){return e.date&&e.date.slice(0,4)<=String(year)}).sort(function(a,b){return a.date.localeCompare(b.date)});
   let opening=0,receipts=0,payments=0,rows=[];
   entries.forEach(function(e){const relevant=e.lines.filter(function(l){return /^57\d*/.test(String(l.account).trim())});if(!relevant.length)return;
@@ -302,7 +302,7 @@ function updateGuidedFields(form){
     const select=category.querySelector('select');if(select)select.addEventListener('change',function(){previewGuidedJournal(form)});
   }
   const transfer=type==='deposit'||type==='withdraw';
-  document.getElementById('guidedMode').style.display=transfer?'none':'';
+  document.getElementById('guidedMode').style.display=transfer||form.dataset.cashDirection?'none':'';
   document.getElementById('guidedTax').style.display=type==='sale'||type==='expense'?'':'none';
   if(type!=='sale'&&type!=='expense')form.elements.tax.value='0';
   previewGuidedJournal(form);
@@ -393,6 +393,60 @@ function balancePage(){
     table('Actif',[section('Actif immobilisé','immobilise'),section('Actif circulant','circulantActif'),section('Trésorerie-actif','tresorerieActif')],sheet.actif)+
     table('Passif',[section('Capitaux propres et ressources assimilées','capitaux'),section('Dettes financières et ressources assimilées','dettes'),section('Passif circulant','circulantPassif'),section('Trésorerie-passif','tresoreriePassif')],sheet.passif)+'</div>'+
     '<section class="panel"><p class="balance-check">'+(difference===0?'Équilibre actif / passif constaté.':'Écart actif / passif · '+fmt(difference))+'</p><p class="hint">Ce bilan de gestion dépend des écritures comptabilisées. Les reclassements et travaux de clôture restent à vérifier avec un comptable.'+(sheet.excluded?' Certaines lignes hors classes 1 à 8 ont été exclues.':'')+'</p></section>';
+}
+
+
+var cashView='all';
+function cashStatement(year){
+  let opening=0,receipts=0,expenses=0;const rows=[],prior=[];
+  const entries=(db.journal||[]).filter(function(e){return e.date&&e.date.slice(0,4)<=String(year)}).slice().sort(function(a,b){return a.date.localeCompare(b.date)});
+  entries.forEach(function(e){
+    const lines=(e.lines||[]).filter(function(l){return /^57[0-9]*$/.test(String(l.account).trim())});
+    if(!lines.length)return;
+    const debit=lines.reduce(function(a,l){return a+Number(l.debit||0)},0),credit=lines.reduce(function(a,l){return a+Number(l.credit||0)},0);
+    if(e.date.slice(0,4)<String(year)||e.cashOpening){opening+=debit-credit;prior.push({date:e.date,ref:e.ref,label:e.label,debit:debit,credit:credit});return}
+    receipts+=debit;expenses+=credit;rows.push({date:e.date,ref:e.ref,label:e.label,debit:debit,credit:credit});
+  });
+  let running=opening;rows.forEach(function(r){running+=r.debit-r.credit;r.balance=running});
+  return {opening:opening,receipts:receipts,expenses:expenses,closing:opening+receipts-expenses,rows:rows,prior:prior};
+}
+function setCashView(view){cashView=view;go('cash')}
+function cashTile(label,value,icon,hint,view,active){
+  return '<button type="button" class="cash-tile '+(active?'cash-selected':'')+'" '+(view==='initial'?'onclick="openCashInitialDetails()"':'onclick="setCashView(\''+view+'\')" aria-pressed="'+(active?'true':'false')+'"')+'><span class="cardtop"><span>'+label+'</span><span class="symbol">'+icon+'</span></span><span class="metric">'+fmt(value)+'</span><span class="hint">'+hint+' · Cliquer</span></button>';
+}
+function cashMovementRows(rows){
+  return rows.map(function(r){return '<tr><td>'+safe(r.date)+'</td><td>'+safe(r.ref||'—')+'</td><td>'+safe(r.label||'')+'</td><td>'+fmt(r.debit)+'</td><td>'+fmt(r.credit)+'</td>'+(r.balance!==undefined?'<td>'+fmt(r.balance)+'</td>':'')+'</tr>'}).join('');
+}
+function cashPage(){
+  const year=Number(financeYear||new Date().getFullYear()),s=cashStatement(year);
+  const rows=s.rows.filter(function(r){return cashView==='in'?r.debit>0:cashView==='out'?r.credit>0:true});
+  const titles={all:'Tous les mouvements',in:'Entrées de caisse',out:'Sorties de caisse'};
+  return '<style>.cash-tile{display:block;text-align:left;background:var(--panel,#fff);color:var(--ink,#173329);border:1px solid #d4e1d8;border-radius:14px;padding:18px;font:inherit;cursor:pointer;min-width:0}.cash-tile .cardtop,.cash-tile .metric,.cash-tile .hint{display:flex}.cash-tile .cardtop{justify-content:space-between}.cash-tile .metric{font-size:clamp(19px,2vw,28px);font-weight:700;margin:10px 0}.cash-tile:hover,.cash-selected{border-color:#237354;background:#edf6ef}.cash-tile:focus-visible{outline:2px solid #237354;outline-offset:3px}</style>'+
+    head('État de caisse','Clique sur un montant pour consulter son détail.')+financeYearPicker(year,'cash')+
+    '<div class="cards">'+cashTile('Solde initial',s.opening,'◷','Au début de l’exercice','initial',false)+cashTile('Entrées',s.receipts,'↗','Voir les entrées','in',cashView==='in')+cashTile('Sorties',s.expenses,'↙','Voir les sorties','out',cashView==='out')+cashTile('Solde final',s.closing,'◈','Voir tous les mouvements','all',cashView==='all')+'</div>'+
+    '<section class="panel"><div class="panelhead"><h2>'+titles[cashView]+'</h2><button class="btn" onclick="setCashView(\'all\')">Tout afficher</button></div>'+
+    '<div class="actions" style="margin:12px 0"><button class="btn primary" onclick="openCashMovement(\'in\')">＋ Nouvelle entrée</button><button class="btn" onclick="openCashMovement(\'out\')">＋ Nouvelle sortie</button></div>'+
+    '<div class="tablewrap"><table class="table"><thead><tr><th>Date</th><th>Pièce</th><th>Libellé</th><th>Entrée</th><th>Sortie</th><th>Solde</th></tr></thead><tbody>'+(cashMovementRows(rows)||'<tr><td colspan="6">Aucun mouvement correspondant.</td></tr>')+'</tbody></table></div>'+
+    '<p class="hint">Le solde de chaque ligne tient compte de tous les mouvements précédents. Les comptes 57 sont regroupés.</p></section>';
+}
+function openCashInitialDetails(){
+  const year=Number(financeYear||new Date().getFullYear()),s=cashStatement(year);
+  document.getElementById('modalRoot').innerHTML='<div class="modalback"><section class="modal"><h2>Solde initial de caisse</h2><p>Solde avant '+year+' · <b>'+fmt(s.opening)+'</b></p>'+
+    (s.prior.length?'<div class="tablewrap"><table class="table"><thead><tr><th>Date</th><th>Pièce</th><th>Libellé</th><th>Entrée</th><th>Sortie</th></tr></thead><tbody>'+cashMovementRows(s.prior)+'</tbody></table></div>':'<p class="sub">Aucun mouvement antérieur ou d’ouverture dans le journal.</p>')+
+    '<p class="hint">Le solde initial est calculé à partir du journal. Une ouverture déjà comptabilisée ne doit pas être saisie deux fois.</p>'+
+    '<div class="modalfoot"><button class="btn" onclick="closeModal()">Fermer</button>'+(!s.prior.length&&!(db.journal||[]).some(function(e){return e.cashOpening})?'<button class="btn primary" onclick="openCashOpening()">Saisir une ouverture</button>':'')+'</div></section></div>';
+}
+function openCashMovement(direction){
+  openJournalEntry();const form=document.querySelector('#modalRoot form');
+  if(!form)return;
+  form.dataset.cashDirection=direction;
+  const choices=direction==='in'?['receipt','sale','capital','withdraw']:['expense','supplier','deposit'];
+  form.elements.operation.innerHTML=financialOptions(guidedTypes.filter(function(t){return choices.includes(t[0])}),direction==='in'?'receipt':'expense');
+  form.elements.operation.value=direction==='in'?'receipt':'expense';
+  form.elements.mode.value='571';
+  updateGuidedFields(form);
+  document.getElementById('guidedMode').style.display='none';
+  form.elements.label.placeholder=direction==='in'?'Ex. Paiement reçu du client':'Ex. Loyer payé en caisse';
 }
 
 </script></body></html>
