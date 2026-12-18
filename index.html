@@ -388,7 +388,7 @@ function balancePage(){
   return '<style>.balance-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}.balance-sheet{min-width:0}.balance-sheet h2{margin:0 0 12px}.balance-sheet .balance-number{text-align:right;white-space:nowrap}.balance-group th{background:#e8f1eb;color:#184c39;text-align:left}.balance-subtotal td,.balance-sheet tfoot th{font-weight:700;border-top:1px solid #ccd9cf}.balance-sheet tfoot th{background:#dcebe1}.balance-check{margin:12px 0;font-weight:600}@media(max-width:800px){.balance-grid{grid-template-columns:1fr}}</style>'+
     head('Bilan actif et passif','Situation provisoire issue du journal à la fin de l’exercice sélectionné.')+
     financeYearPicker(year,'balance')+
-    '<div class="cards">'+card('Total actif',fmt(sheet.actif),'↗','Biens et créances')+card('Total passif',fmt(sheet.passif),'↙','Financements et dettes')+card('Résultat de l’exercice',fmt(sheet.result),'◈','Produits moins charges')+'</div>'+
+    '<style>.balance-tile{font:inherit;text-align:left;color:inherit;width:100%;cursor:pointer}.balance-tile .cardtop,.balance-tile .metric,.balance-tile .hint{display:block}.balance-tile .cardtop{display:flex}.balance-tile:focus-visible{outline:2px solid #237955;outline-offset:2px}</style><div class="cards">'+balanceTile('Total actif',sheet.actif,'↗','actif')+balanceTile('Total passif',sheet.passif,'↙','passif')+balanceTile('Résultat de l’exercice',sheet.result,'◈','result')+'</div>'+
     '<div class="balance-grid">'+
     table('Actif',[section('Actif immobilisé','immobilise'),section('Actif circulant','circulantActif'),section('Trésorerie-actif','tresorerieActif')],sheet.actif)+
     table('Passif',[section('Capitaux propres et ressources assimilées','capitaux'),section('Dettes financières et ressources assimilées','dettes'),section('Passif circulant','circulantPassif'),section('Trésorerie-passif','tresoreriePassif')],sheet.passif)+'</div>'+
@@ -471,6 +471,50 @@ function openCashDetail(view){
   const close=document.querySelector('#modalRoot button');if(close)close.focus();
 }
 function showCashRegister(view){closeModal();setCashView(view)}
+
+
+function balanceTile(label,value,icon,view){
+  return '<button type="button" class="card balance-tile clickable-card" aria-haspopup="dialog" onclick="openBalanceDetail(\''+view+'\')">'+
+    '<span class="cardtop"><span>'+label+'</span><span class="symbol">'+icon+'</span></span>'+
+    '<span class="metric">'+fmt(value)+'</span><span class="hint" style="text-decoration:underline">Voir le détail ↗</span></button>';
+}
+function balanceResultRows(year){
+  const amounts={};
+  (db.journal||[]).forEach(function(e){
+    if(!e.date||e.date.slice(0,4)!==String(year))return;
+    (e.lines||[]).forEach(function(l){
+      const code=String(l.account||'').trim();
+      if(!/^[678][0-9]+$/.test(code))return;
+      const n=Number(l.credit||0)-Number(l.debit||0);
+      if(Number.isFinite(n))amounts[code]=(amounts[code]||0)+n;
+    });
+  });
+  return Object.entries(amounts).filter(function(p){return p[1]!==0}).sort(function(a,b){return a[0].localeCompare(b[0])}).map(function(p){
+    return {code:p[0],name:p[0][0]==='6'?'Charges':p[0][0]==='7'?'Produits':'Autres comptes de résultat',value:p[1]};
+  });
+}
+function openBalanceDetail(view){
+  const year=Number(financeYear||new Date().getFullYear()),sheet=buildBalanceSheet(year);
+  const titles={actif:'Détail du total actif',passif:'Détail du total passif',result:'Résultat de l’exercice'};
+  const groups=view==='actif'?[['Actif immobilisé','immobilise'],['Actif circulant','circulantActif'],['Trésorerie-actif','tresorerieActif']]:
+    view==='passif'?[['Capitaux propres','capitaux'],['Dettes financières','dettes'],['Passif circulant','circulantPassif'],['Trésorerie-passif','tresoreriePassif']]:[];
+  const row=function(r){return '<tr><td>'+safe((r.code?r.code+' · ':'')+r.name)+'</td><td style="text-align:right;white-space:nowrap">'+fmt(r.value)+'</td></tr>'};
+  const groupRows=groups.map(function(g){
+    const rows=sheet.groups[g[1]];
+    return '<tr class="balance-group"><th colspan="2">'+safe(g[0])+'</th></tr>'+
+      (rows.length?rows.map(row).join(''):'<tr><td class="sub">Aucun solde</td><td>'+fmt(0)+'</td></tr>')+
+      '<tr class="balance-subtotal"><td>Sous-total</td><td style="text-align:right">'+fmt(rows.reduce(function(a,r){return a+r.value},0))+'</td></tr>';
+  }).join('');
+  const resultRows=view==='result'?balanceResultRows(year):[];
+  const amount=view==='actif'?sheet.actif:view==='passif'?sheet.passif:sheet.result;
+  document.getElementById('modalRoot').innerHTML='<div class="modalback" onclick="if(event.target===this)closeModal()"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="balanceDetailTitle">'+
+    '<h2 id="balanceDetailTitle">'+titles[view]+'</h2><p class="sub">Exercice '+year+' · Total <b>'+fmt(amount)+'</b></p>'+
+    (view==='result'&&!resultRows.length?'<p class="sub">Aucun compte de charges ou de produits avec un solde pour cet exercice.</p>':
+    '<div class="tablewrap"><table class="table"><thead><tr><th>Poste</th><th style="text-align:right">Montant</th></tr></thead><tbody>'+(view==='result'?resultRows.map(row).join(''):groupRows)+'</tbody></table></div>')+
+    (view==='result'?'<p class="hint">Produits moins charges, selon le journal de l’exercice.</p>':'')+
+    '<div class="modalfoot"><button class="btn" onclick="closeModal()">Fermer</button><button class="btn primary" onclick="closeModal();go(\'journal\')">Voir le journal</button></div></section></div>';
+  const close=document.querySelector('#modalRoot button');if(close)close.focus();
+}
 
 </script></body></html>
 
