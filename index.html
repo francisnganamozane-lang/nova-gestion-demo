@@ -241,17 +241,43 @@ function balancePage(){
 }
 
 
+const guidedExpenseAccounts=[['601','Achats de marchandises'],['604','Achats de matières et fournitures'],['605','Autres achats et pièces'],['622','Locations'],['624','Entretien et réparations'],['628','Télécommunications'],['658','Charges diverses']];
+const guidedTypes=[['auto','Détection automatique'],['sale','Vente au comptant'],['expense','Dépense payée'],['receipt','Paiement reçu d’un client'],['supplier','Paiement à un fournisseur'],['capital','Apport en capital'],['deposit','Dépôt de caisse en banque'],['withdraw','Retrait de banque vers la caisse']];
+function normalizedLabel(s){return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')}
+function inferGuidedType(label){
+  const t=normalizedLabel(label);
+  if(/(depot|versement).*(banque)|caisse.*banque/.test(t))return 'deposit';
+  if(/(retrait|retirer).*banque|banque.*caisse/.test(t))return 'withdraw';
+  if(/(apport|capital)/.test(t))return 'capital';
+  if(/(paiement|reglement|pay).*(fournisseur)|fournisseur.*(paiement|reglement)/.test(t))return 'supplier';
+  if(/(encaisse|recu|reception|reglement|paiement).*(client)|client.*(paye|regle|paiement)/.test(t))return 'receipt';
+  if(/(repar|entretien|depense|achat|loyer|facture.*fournisseur|internet|carburant|piece|transport)/.test(t))return 'expense';
+  if(/(vente|vendu|prestation|service rendu)/.test(t))return 'sale';
+  return '';
+}
+function inferGuidedCategory(type,label){
+  const t=normalizedLabel(label);
+  if(type==='expense'){
+    if(/repar|entretien|mecanique|maintenance/.test(t))return '624';
+    if(/loyer|location/.test(t))return '622';
+    if(/internet|telephone|telecom/.test(t))return '628';
+    if(/piece|carburant|fourniture/.test(t))return '605';
+    return '658';
+  }
+  if(type==='sale')return /service|prestation/.test(t)?'706':defaultRevenue();
+  return '';
+}
 function openJournalEntry(){
-  const types=[['sale','Vente au comptant'],['expense','Dépense payée'],['receipt','Paiement reçu d’un client'],['supplier','Paiement à un fournisseur'],['capital','Apport en capital'],['deposit','Dépôt de caisse en banque'],['withdraw','Retrait de banque vers la caisse']];
-  document.getElementById('modalRoot').innerHTML='<div class="modalback"><form class="modal" onsubmit="saveGuidedJournal(event)"><h2>Nouvelle écriture guidée</h2><p class="sub">Choisis une opération. Les comptes sont proposés automatiquement.</p><div class="formgrid">'+
-  financialField('operation','Type d’opération',types,'sale')+
-  '<div class="field"><label>Date</label><input name="date" type="date" required value="'+new Date().toISOString().slice(0,10)+'"></div>'+
-  '<div class="field"><label>Libellé ou nom</label><input name="label" required placeholder="Ex. Vente à Atelier Kora"></div>'+
-  '<div class="field"><label>Référence de pièce (facultatif)</label><input name="ref" placeholder="Créée automatiquement si vide"></div>'+
-  '<div class="field"><label>Montant total FCFA</label><input name="amount" type="number" min="0.01" step="0.01" required oninput="previewGuidedJournal(this.form)"></div>'+
-  '<div class="field" id="guidedMode">'+financialField('mode','Moyen de paiement',[['571','Caisse'],['521','Banque']],'571')+'</div>'+
-  '<div id="guidedCategory"></div><div class="field" id="guidedTax"><label>TVA comprise dans le total, si applicable</label><input name="tax" type="number" min="0" step="0.01" value="0" required oninput="previewGuidedJournal(this.form)"></div>'+
-  '</div><div id="guidedPreview" class="panel" style="margin-top:14px"></div><p class="hint">Pour une facture ou un paiement déjà enregistré, utilise sa fiche pour éviter un doublon. Vérifie la proposition avant d’enregistrer.</p>'+
+  document.getElementById('modalRoot').innerHTML='<div class="modalback"><form class="modal" onsubmit="saveGuidedJournal(event)"><h2>Nouvelle écriture guidée</h2><p class="sub">Écris ce que tu as fait. Les comptes seront proposés juste en dessous.</p>'+
+  '<div class="field"><label>Libellé ou nom</label><input name="label" required placeholder="Ex. Réparation de véhicule" oninput="updateGuidedFields(this.form)"></div>'+
+  '<div id="guidedPreview" class="panel" style="margin-top:12px"></div><div class="formgrid" style="margin-top:12px">'+
+  financialField('operation','Type d’opération',guidedTypes,'auto')+
+  '<div id="guidedCategory"></div><div class="field"><label>Date</label><input name="date" type="date" required value="'+new Date().toISOString().slice(0,10)+'"></div>'+
+  '<div class="field"><label>Montant total</label><input name="amount" type="number" min="0.01" step="0.01" required oninput="previewGuidedJournal(this.form)"></div>'+
+  '<div id="guidedMode">'+financialField('mode','Moyen de paiement',[['571','Caisse'],['521','Banque']],'571')+'</div>'+
+  '<div class="field" id="guidedTax"><label>TVA comprise dans le total, si applicable</label><input name="tax" type="number" min="0" step="0.01" value="0" required oninput="previewGuidedJournal(this.form)"></div>'+
+  '<div class="field"><label>Référence de pièce (facultatif)</label><input name="ref" placeholder="Créée automatiquement si vide"></div></div>'+
+  '<p class="hint">Vérifie la proposition. Pour une opération déjà enregistrée dans les factures ou dépenses, utilise sa fiche afin d’éviter un doublon.</p>'+
   '<div class="modalfoot"><button class="btn" type="button" onclick="openAdvancedJournal()">Saisie manuelle</button><button class="btn" type="button" onclick="closeModal()">Annuler</button><button class="btn primary">Enregistrer</button></div></form></div>';
   const form=document.querySelector('#modalRoot form');
   form.elements.operation.addEventListener('change',function(){updateGuidedFields(form)});
@@ -259,14 +285,26 @@ function openJournalEntry(){
   updateGuidedFields(form);
 }
 function openAdvancedJournal(){baseOpenJournalEntry()}
+function guidedValues(form){
+  const d=Object.fromEntries(new FormData(form).entries());
+  d.operation=d.operation==='auto'?inferGuidedType(d.label):d.operation;
+  const cat=form.elements.category;
+  d.category=cat&&cat.value!=='auto'?cat.value:inferGuidedCategory(d.operation,d.label);
+  return d;
+}
 function updateGuidedFields(form){
-  const type=form.elements.operation.value,category=document.getElementById('guidedCategory');
-  const sale=type==='sale',expense=type==='expense',transfer=type==='deposit'||type==='withdraw';
+  const d=guidedValues(form),type=d.operation,category=document.getElementById('guidedCategory');
+  const kind=type==='expense'?'expense':type==='sale'?'sale':'';
+  if(category.dataset.kind!==kind){
+    category.dataset.kind=kind;
+    const opts=kind==='expense'?guidedExpenseAccounts:revenueAccounts;
+    category.innerHTML=kind?financialField('category','Nature de l’opération',[['auto','Automatique'],...opts.map(function(a){return [a[0],a[1]]})],'auto'):'';
+    const select=category.querySelector('select');if(select)select.addEventListener('change',function(){previewGuidedJournal(form)});
+  }
+  const transfer=type==='deposit'||type==='withdraw';
   document.getElementById('guidedMode').style.display=transfer?'none':'';
-  document.getElementById('guidedTax').style.display=sale||expense?'':'none';
-  if(!sale&&!expense)form.elements.tax.value='0';
-  category.innerHTML=sale?financialField('category','Nature de la vente',revenueAccounts,defaultRevenue()):expense?financialField('category','Nature de la dépense',expenseAccounts,'658'):'';
-  const select=category.querySelector('select');if(select)select.addEventListener('change',function(){previewGuidedJournal(form)});
+  document.getElementById('guidedTax').style.display=type==='sale'||type==='expense'?'':'none';
+  if(type!=='sale'&&type!=='expense')form.elements.tax.value='0';
   previewGuidedJournal(form);
 }
 function guidedLines(d){
@@ -284,15 +322,15 @@ function guidedLines(d){
     default:return null;
   }
 }
-function guidedValues(form){return Object.fromEntries(new FormData(form).entries())}
 function previewGuidedJournal(form){
-  const d=guidedValues(form),lines=guidedLines(d),preview=document.getElementById('guidedPreview');if(!preview)return;
-  const names=Object.fromEntries([...revenueAccounts,...expenseAccounts,['571','Caisse'],['521','Banque'],['411','Clients'],['401','Fournisseurs'],['101','Capital'],['443','TVA facturée'],['445','TVA récupérable']]);
-  preview.innerHTML='<h3>Écriture proposée</h3>'+(lines?'<div class="tablewrap"><table class="table"><thead><tr><th>Compte</th><th>Débit</th><th>Crédit</th></tr></thead><tbody>'+lines.map(function(l){return '<tr><td>'+safe(l.account+' · '+(names[l.account]||''))+'</td><td>'+(l.debit?fmt(l.debit):'—')+'</td><td>'+(l.credit?fmt(l.credit):'—')+'</td></tr>'}).join('')+'</tbody></table></div>':'<p class="sub">Saisis un montant valide pour voir les comptes.</p>');
+  const d=guidedValues(form),preview=document.getElementById('guidedPreview');if(!preview)return;
+  const hasAmount=Number(d.amount)>0,plan=guidedLines(hasAmount?d:Object.assign({},d,{amount:1,tax:0}));
+  const names=Object.fromEntries([...revenueAccounts,...guidedExpenseAccounts,['571','Caisse'],['521','Banque'],['411','Clients'],['401','Fournisseurs'],['101','Capital'],['443','TVA facturée'],['445','TVA récupérable']]);
+  preview.innerHTML='<h3>Comptes proposés automatiquement</h3>'+(plan?'<div class="tablewrap"><table class="table"><thead><tr><th>Compte</th><th>Débit</th><th>Crédit</th></tr></thead><tbody>'+plan.map(function(l){return '<tr><td>'+safe(l.account+' · '+(names[l.account]||''))+'</td><td>'+(l.debit?(hasAmount?fmt(l.debit):'Débit'):'—')+'</td><td>'+(l.credit?(hasAmount?fmt(l.credit):'Crédit'):'—')+'</td></tr>'}).join('')+'</tbody></table></div>':'<p class="sub">Écris un libellé ou choisis un type d’opération pour voir les comptes.</p>');
 }
 function saveGuidedJournal(e){
   e.preventDefault();const d=guidedValues(e.target),lines=guidedLines(d);
-  if(!lines){toast('Vérifie le montant et la TVA.');return}
+  if(!lines||!d.label.trim()){toast('Choisis un type et vérifie le montant et la TVA.');return}
   let ref=(d.ref||'').trim();
   if(!ref){let n=1;const prefix='OD-'+d.date.slice(0,4)+'-';do{ref=prefix+String(n++).padStart(4,'0')}while(db.journal.some(function(j){return j.ref===ref}))}
   db.journal.push({date:d.date,ref:ref,label:d.label.trim(),lines:lines,guided:true});
