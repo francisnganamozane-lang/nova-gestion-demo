@@ -435,7 +435,8 @@ function openCashInitialDetails(){
   document.getElementById('modalRoot').innerHTML='<div class="modalback"><section class="modal"><h2>Solde initial de caisse</h2><p>Solde avant '+year+' · <b>'+fmt(s.opening)+'</b></p>'+
     (s.prior.length?'<div class="tablewrap"><table class="table"><thead><tr><th>Date</th><th>Pièce</th><th>Libellé</th><th>Entrée</th><th>Sortie</th></tr></thead><tbody>'+cashMovementRows(s.prior)+'</tbody></table></div>':'<p class="sub">Aucun mouvement antérieur ou d’ouverture dans le journal.</p>')+
     '<p class="hint">Le solde initial est calculé à partir du journal. Une ouverture déjà comptabilisée ne doit pas être saisie deux fois.</p>'+
-    '<div class="modalfoot"><button class="btn" onclick="closeModal()">Fermer</button>'+(!s.prior.length&&!(db.journal||[]).some(function(e){return e.cashOpening})?'<button class="btn primary" onclick="openCashOpening()">Saisir une ouverture</button>':'')+'</div></section></div>';
+    '<div class="modalfoot"><button class="btn" onclick="closeModal()">Fermer</button>'+
+    (!entry&&!Number(x.paid||0)?'<button class="btn primary" onclick="closeModal();editInvoice('+i+')">Modifier la facture</button>':'')+(!s.prior.length&&!(db.journal||[]).some(function(e){return e.cashOpening})?'<button class="btn primary" onclick="openCashOpening()">Saisir une ouverture</button>':'')+'</div></section></div>';
 }
 function openCashMovement(direction){
   openJournalEntry();const form=document.querySelector('#modalRoot form');
