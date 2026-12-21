@@ -89,7 +89,7 @@ function openPosting(kind,i){
     const original=invoice&&posted('invoice:'+invoice.id);
     if(!original){toast('Comptabilise d’abord la facture liée au paiement.');return}
     summary='Paiement '+item.invoiceId+' · '+fmt(item.amount);
-    fields=field('cash','Compte de trésorerie','', '5[0-9]{1,8}')+field('client','Compte client',original.clientAccount||'411','4[0-9]{1,8}');
+    fields='<div class="field"><label>Date réelle du règlement</label><input type="date" name="paymentDate" value="'+safe(item.date||'')+'" required></div>'+ field('cash','Compte de trésorerie','', '5[0-9]{1,8}')+field('client','Compte client',original.clientAccount||'411','4[0-9]{1,8}');
   }
   document.getElementById('modalRoot').innerHTML='<div class="modalback"><form class="modal" onsubmit="savePosting(event)"><h2>Comptabiliser</h2><p class="sub">'+safe(summary)+'</p><input type="hidden" name="kind" value="'+kind+'"><input type="hidden" name="index" value="'+i+'"><div class="formgrid">'+fields+'</div><p class="hint">Choisis les comptes adaptés avec ton comptable. Vérifie les montants et la date avant validation.</p><div class="modalfoot"><button type="button" class="btn" onclick="closeModal()">Annuler</button><button class="btn primary">Valider l’écriture</button></div></form></div>';
 }
@@ -111,10 +111,12 @@ function savePosting(e){
   }else{
     const invoice=db.invoices.find(x=>x.id===item.invoiceId),original=invoice&&posted('invoice:'+invoice.id);
     if(!original){toast('Facture non comptabilisée.');return}
+    if(!validReceiptDate(d.paymentDate)){toast('Renseigne la date réelle du règlement.');return}date=d.paymentDate;
     lines=[line(d.cash,item.amount,0),line(original.clientAccount||d.client,0,item.amount)];ref=item.invoiceId;label='Règlement '+item.invoiceId;
   }
   const debit=lines.reduce((a,l)=>a+l.debit,0),credit=lines.reduce((a,l)=>a+l.credit,0);
   if(!Number.isFinite(debit)||Math.round(debit*100)!==Math.round(credit*100)){toast('Écriture déséquilibrée.');return}
+  if(kind==='payment')item.date=date;
   db.journal.push({date,ref,label,lines,sourceKey:key,clientAccount});closeModal();go('journal');toast('Écriture comptabilisée.');
 }
 function pendingPostingPayments(){const rows=(db.payments||[]).map((p,i)=>({p,i})).filter(({i})=>!posted('payment:'+i));return '<section class="panel"><h2>Règlements à comptabiliser</h2>'+ (rows.map(({p,i})=>'<div class="activityrow"><div class="activitytext"><strong>'+safe(p.invoiceId)+'</strong><small>'+safe(p.date)+' · '+fmt(p.amount)+'</small></div><button class="btn" onclick="openPosting(\'payment\','+i+')">Comptabiliser</button></div>').join('')||'<p class="sub">Aucun règlement en attente.</p>')+'</section>'}
@@ -180,11 +182,11 @@ function markPaid(i){
   const x=db.invoices[i];if(!x)return;
   if(operationIsReversed('invoice:'+x.id)){toast('Cette écriture est contrepassée. Préparez une facture corrigée.');return}
   const remaining=Math.max(0,Number(x.amount)-invoiceEffectivePaid(x));if(!remaining){toast('Facture déjà réglée.');return}
-  document.getElementById('modalRoot').innerHTML='<div class="modalback"><form class="modal" onsubmit="saveReceipt(event)"><h2>Enregistrer un encaissement</h2><p class="sub">'+safe(x.id)+' · Reste '+fmt(remaining)+'</p><input type="hidden" name="index" value="'+i+'"><div class="formgrid"><div class="field"><label>Montant reçu</label><input name="amount" type="number" min="0.01" step="0.01" max="'+remaining+'" value="'+remaining+'" required></div><div class="field"><label>Date</label><input name="date" type="date" value="'+new Date().toISOString().slice(0,10)+'" required></div>'+financialField('cash','Reçu dans',settlementAccounts.slice(0,2),'571')+'</div><div class="modalfoot"><button class="btn" type="button" onclick="closeModal()">Annuler</button><button class="btn primary">Enregistrer</button></div></form></div>';
+  document.getElementById('modalRoot').innerHTML='<div class="modalback"><form class="modal" onsubmit="saveReceipt(event)"><h2>Enregistrer un encaissement</h2><p class="sub">'+safe(x.id)+' · Reste '+fmt(remaining)+'</p><input type="hidden" name="index" value="'+i+'"><div class="formgrid"><div class="field"><label>Montant reçu</label><input name="amount" type="number" min="0.01" step="0.01" max="'+remaining+'" value="'+remaining+'" required></div><div class="field"><label>Date</label><input name="date" type="date" value="'+localDateKey()+'" required></div>'+financialField('cash','Reçu dans',settlementAccounts.slice(0,2),'571')+'</div><div class="modalfoot"><button class="btn" type="button" onclick="closeModal()">Annuler</button><button class="btn primary">Enregistrer</button></div></form></div>';
 }
 function saveReceipt(e){
   e.preventDefault();const d=Object.fromEntries(new FormData(e.target).entries()),x=db.invoices[Number(d.index)],n=Number(d.amount);
-  if(!x||operationIsReversed('invoice:'+x.id)||!Number.isFinite(n)||n<=0||n>Number(x.amount)-invoiceEffectivePaid(x)){toast('Montant invalide.');return}
+  if(!x||operationIsReversed('invoice:'+x.id)||!Number.isFinite(n)||n<=0||n>Number(x.amount)-invoiceEffectivePaid(x)||!validReceiptDate(d.date)){toast('Vérifie le montant et la date du règlement.');return}
   if(!posted('invoice:'+x.id)&&!autoInvoice(x,x.productAccount||defaultRevenue())){toast('Vérifie les montants de la facture.');return}
   const index=db.payments.length,original=posted('invoice:'+x.id);
   const ok=addAutomaticEntry('payment:'+index,d.date,x.id,'Règlement '+x.id,[financialLine(d.cash,n,0),financialLine(original.clientAccount||'411',0,n)]);
@@ -595,8 +597,8 @@ function saveReversal(e){
 
 
 function reportFigures(){
-  const receipts=(db.invoices||[]).map(function(x,i){return {item:x,index:i,amount:invoiceEffectivePaid(x)}}).filter(function(r){return r.amount>0});
-  const expenses=activeExpenses().map(function(x,i){return {item:x,index:i,amount:Number(x.amount||0)}});
+  const receipts=receiptReportRows().filter(r=>inReportYear(r.date));
+  const expenses=activeExpenses().filter(x=>inReportYear(x.date)).map(function(x,i){return {item:x,index:i,amount:Number(x.amount||0)}});
   const income=receipts.reduce(function(a,r){return a+r.amount},0),out=expenses.reduce(function(a,r){return a+r.amount},0);
   return {receipts:receipts,expenses:expenses,income:income,out:out,open:outstandingInvoices().reduce(function(a,r){return a+r.remaining},0)};
 }
@@ -606,9 +608,9 @@ function reportTile(title,value,icon,view){
 }
 function reportsPage(){
   const f=reportFigures();
-  return head('Rapports','Un aperçu de vos revenus et dépenses.')+'<div class="cards">'+
+  return head('Rapports','Un aperçu de vos revenus et dépenses.')+reportYearPicker()+receiptDateNotice()+'<div class="cards">'+
     reportTile('Revenus encaissés',f.income,'↗','income')+reportTile('Dépenses enregistrées',f.out,'↙','expenses')+
-    reportTile('Résultat net estimé',f.income-f.out,'◈','result')+reportTile('Factures ouvertes',f.open,'◷','open')+'</div>'+
+    reportTile('Résultat net estimé',f.income-f.out,'◈','result')+reportTile('Factures ouvertes actuellement',f.open,'◷','open')+'</div>'+
     '<section class="panel"><div class="panelhead"><h2>Exporter les données</h2></div><p class="sub">Téléchargez les opérations pour les analyser ou les transmettre à votre comptable.</p><div class="actions"><button class="btn" onclick="exportCSV(\'invoices\')">Télécharger les factures (.csv)</button><button class="btn" onclick="exportCSV(\'expenses\')">Télécharger les dépenses (.csv)</button></div></section>'+
     '<section class="panel"><div class="panelhead"><h2>Factures</h2></div>'+invoiceTable(db.invoices,false)+'</section>';
 }
@@ -616,11 +618,11 @@ function openReportDetail(view){
   if(view==='open'){openOutstandingInvoices();return}
   const f=reportFigures(),titles={income:'Détail des revenus encaissés',expenses:'Détail des dépenses',result:'Détail du résultat net estimé'};
   const rows=view==='income'?f.receipts:f.expenses;
-  const body=rows.map(function(r){const x=r.item;return '<tr><td>'+safe(view==='income'?x.id+' · '+x.name:x.name)+'</td><td>'+safe(x.date||'—')+'</td><td style="text-align:right">'+fmt(r.amount)+'</td></tr>'}).join('');
+  const body=rows.map(function(r){const x=r.item;return '<tr><td>'+safe(view==='income'?x.id+' · '+x.name:x.name)+'</td><td>'+safe(view==='income'?(r.date||'Date inconnue'):(x.date||'—'))+'</td><td style="text-align:right">'+fmt(r.amount)+(view==='income'?'<br>'+receiptDateAction(r):'')+'</td></tr>'}).join('');
   const amount=view==='income'?f.income:view==='expenses'?f.out:f.income-f.out;
   document.getElementById('modalRoot').innerHTML='<div class="modalback" onclick="if(event.target===this)closeModal()"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="reportDetailTitle">'+
     '<h2 id="reportDetailTitle">'+titles[view]+'</h2><p class="sub">Total <b>'+fmt(amount)+'</b></p>'+
-    (view==='result'?'<p>Revenus encaissés : <b>'+fmt(f.income)+'</b><br>Dépenses enregistrées : <b>'+fmt(f.out)+'</b></p><p class="hint">Estimation de gestion calculée à partir des encaissements et dépenses enregistrés.</p>':
+    (view==='result'?'<p>Revenus encaissés : <b>'+fmt(f.income)+'</b><br>Dépenses enregistrées : <b>'+fmt(f.out)+'</b></p><p class="hint">Estimation de gestion pour la période choisie, à partir des encaissements et dépenses enregistrés.</p>':
       (body?'<div class="tablewrap"><table class="table"><thead><tr><th>Libellé</th><th>Date</th><th>Montant</th></tr></thead><tbody>'+body+'</tbody></table></div>':'<p class="sub">Aucune opération correspondante.</p>'))+
     '<div class="modalfoot"><button class="btn" onclick="closeModal()">Fermer</button></div></section></div>';
 }
@@ -746,6 +748,53 @@ function saveLegacyReceipt(e){
   db.payments ||= [];const index=db.payments.length;
   if(!addAutomaticEntry('payment:'+index,date,x.id,'Règlement '+x.id,[financialLine(d.cash,n,0),financialLine(original.clientAccount||'411',0,n)])){toast('Écriture non enregistrée.');return}
   db.payments.push({invoiceId:x.id,date,amount:n,cashAccount:d.cash});closeModal();render();toast('Détail du règlement comptabilisé.');
+}
+
+
+// Les dates de règlement proviennent des paiements enregistrés.
+var reportYear;
+function inReportYear(date){return !reportYear||reportYear==='all'||(validReceiptDate(date)&&date.slice(0,4)===reportYear)}
+function validReceiptDate(value){
+  const s=String(value||''),d=new Date(s+'T00:00:00Z');
+  return /^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(d.getTime())&&d.toISOString().slice(0,10)===s;
+}
+function receiptReportRows(){
+  const rows=[];
+  (db.invoices||[]).forEach(function(x,index){
+    if(operationIsReversed('invoice:'+x.id))return;
+    let remaining=invoiceEffectivePaid(x);
+    (db.payments||[]).forEach(function(p,i){
+      if(p.invoiceId!==x.id||operationIsReversed('payment:'+i))return;
+      const amount=Math.min(remaining,Math.max(0,Number(p.amount)||0));
+      if(amount>0){rows.push({item:x,index,amount,date:validReceiptDate(p.date)?p.date:null,paymentIndex:i});remaining-=amount}
+    });
+    if(remaining>0)rows.push({item:x,index,amount:remaining,date:null,paymentIndex:null});
+  });
+  return rows;
+}
+function setReportYear(year){reportYear=year;go('reports')}
+function reportYearPicker(){
+  const years=[...new Set([String(new Date().getFullYear()),...receiptReportRows().map(r=>r.date?.slice(0,4)),...activeExpenses().map(x=>validReceiptDate(x.date)?x.date.slice(0,4):null)])].filter(Boolean).sort().reverse();
+  return '<div class="toolbar"><label>Période des rapports</label><select class="search" onchange="setReportYear(this.value)"><option value="all" '+(!reportYear||reportYear==='all'?'selected':'')+'>Toutes les années</option>'+years.map(y=>'<option value="'+y+'" '+(reportYear===y?'selected':'')+'>'+y+'</option>').join('')+'</select></div>';
+}
+function receiptDateNotice(){
+  const unknown=receiptReportRows().filter(r=>!r.date).reduce((n,r)=>n+r.amount,0);
+  return unknown?'<p class="hint">Encaissements sans date connue · '+fmt(unknown)+'. Ils figurent dans « Toutes les années ». Complète leurs dates depuis les factures après comptabilisation.</p>':'';
+}
+function receiptDateAction(row){
+  if(row.date)return '';
+  return row.paymentIndex==null?'<button class="link" onclick="closeModal();go(\'invoices\')">Compléter depuis les factures</button>':
+    '<button class="link" onclick="openReceiptDate('+row.paymentIndex+')">Ajouter la date</button>';
+}
+function openReceiptDate(i){
+  const p=(db.payments||[])[i];if(!p)return;
+  document.getElementById('modalRoot').innerHTML='<div class="modalback"><form class="modal" onsubmit="saveReceiptDate(event)"><h2>Date du règlement</h2><p class="sub">'+safe(p.invoiceId)+' · '+fmt(p.amount)+'</p><input type="hidden" name="index" value="'+i+'"><div class="field"><label>Date réelle de réception</label><input type="date" name="date" required></div><div class="modalfoot"><button type="button" class="btn" onclick="closeModal()">Annuler</button><button class="btn primary">Enregistrer</button></div></form></div>';
+}
+function saveReceiptDate(e){
+  e.preventDefault();const d=Object.fromEntries(new FormData(e.target).entries()),i=Number(d.index),p=(db.payments||[])[i],entry=posted('payment:'+i);
+  if(!p||!validReceiptDate(d.date)){toast('Date invalide.');return}
+  if(entry&&entry.date!==d.date){toast('La date diffère du journal. Fais vérifier la correction par ton comptable.');return}
+  p.date=d.date;closeModal();render();toast('Date du règlement enregistrée.');
 }
 
 </script></body></html>
