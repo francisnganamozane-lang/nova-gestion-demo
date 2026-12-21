@@ -436,7 +436,7 @@ function openCashInitialDetails(){
     (s.prior.length?'<div class="tablewrap"><table class="table"><thead><tr><th>Date</th><th>Pièce</th><th>Libellé</th><th>Entrée</th><th>Sortie</th></tr></thead><tbody>'+cashMovementRows(s.prior)+'</tbody></table></div>':'<p class="sub">Aucun mouvement antérieur ou d’ouverture dans le journal.</p>')+
     '<p class="hint">Le solde initial est calculé à partir du journal. Une ouverture déjà comptabilisée ne doit pas être saisie deux fois.</p>'+
     '<div class="modalfoot"><button class="btn" onclick="closeModal()">Fermer</button>'+
-    (!entry&&!Number(x.paid||0)?'<button class="btn primary" onclick="closeModal();editInvoice('+i+')">Modifier la facture</button>':'')+(!s.prior.length&&!(db.journal||[]).some(function(e){return e.cashOpening})?'<button class="btn primary" onclick="openCashOpening()">Saisir une ouverture</button>':'')+'</div></section></div>';
+    (!s.prior.length&&!(db.journal||[]).some(function(e){return e.cashOpening})?'<button class="btn primary" onclick="openCashOpening()">Saisir une ouverture</button>':'')+'</div></section></div>';
 }
 function openCashMovement(direction){
   openJournalEntry();const form=document.querySelector('#modalRoot form');
@@ -648,6 +648,7 @@ function openInvoiceCorrection(i){
     (Number(x.paid||0)>0?'<p>Cette facture comporte un règlement. Vérifiez les paiements et préparez un avoir avec votre comptable avant toute correction.</p>':entry&&entry.reversedBy==null?'<p>Cette facture est comptabilisée. Vous pouvez préparer une écriture inverse dans le journal, puis saisir la correction avec votre comptable.</p>':
       '<p>Consultez le journal et les règlements liés avant de préparer une correction. Une écriture déjà contrepassée ne peut pas être contrepassée une seconde fois.</p>')+
     '<div class="modalfoot"><button class="btn" onclick="closeModal()">Fermer</button>'+
+    (!entry&&!Number(x.paid||0)?'<button class="btn primary" onclick="closeModal();editInvoice('+i+')">Modifier la facture</button>':'')+
     (entry&&entry.reversedBy==null&&!Number(x.paid||0)?'<button class="btn primary" onclick="openReversal('+index+')">Préparer la contrepassation</button>':'')+
     '<button class="btn" onclick="closeModal();go(\'journal\')">Voir le journal</button></div></section></div>';
 }
